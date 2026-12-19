@@ -1,0 +1,36 @@
+=== BONUS ML RESULTS (Sequence Context Noise Prediction) ===
+
+Розподіл класів (без Low_Depth): {1: 25890, 0: 82} (1=Noise, 0=Signal)
+
+
+--- Classification: LogisticRegression (baseline) ---
+Out-of-fold ROC-AUC: 0.5578
+Out-of-fold PR-AUC : 0.9969
+              precision    recall  f1-score   support
+
+           0      0.005     0.463     0.009        82
+           1      0.998     0.693     0.818     25890
+
+    accuracy                          0.692     25972
+   macro avg      0.501     0.578     0.414     25972
+weighted avg      0.994     0.692     0.815     25972
+
+
+--- Classification: RandomForestClassifier ---
+Out-of-fold ROC-AUC: 0.6045
+Out-of-fold PR-AUC : 0.9976
+              precision    recall  f1-score   support
+
+           0      0.007     0.037     0.012        82
+           1      0.997     0.984     0.990     25890
+
+    accuracy                          0.981     25972
+   macro avg      0.502     0.510     0.501     25972
+weighted avg      0.994     0.981     0.987     25972
+
+
+--- Regression: RandomForestRegressor (expected error rate per HP) ---
+Кількість унікальних HP: 418
+5-fold CV MAE: 0.0248 (2.48%)
+5-fold CV R² : 0.6083
+
