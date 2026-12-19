@@ -1,0 +1,55 @@
+# 1. Дані хакатону (важкі файли та архіви)
+data/raw/
+data/processed/
+*.zip
+*.tar.gz
+*.fastq
+*.fastq.gz
+*.fq
+*.fq.gz
+*.fa
+*.fasta
+*.fna
+*.fai
+*.bam
+*.bam.bai
+*.sam
+*.vcf
+*.vcf.gz
+
+# Якщо потрібно завантажити на GitHub маленький приклад таблиці,
+# розкоментуйте рядок нижче (видаліть #):
+# !data/processed/homopolymers_warmup.csv
+
+# 2. Середовище Python та тимчасові файли
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+
+# Віртуальні середовища
+venv/
+.venv/
+env/
+ENV/
+conda/
+
+# 3. Jupyter Notebook (якщо будете юзати)
+.ipynb_checkpoints/
+*/.ipynb_checkpoints/*
+
+# 4. Visual Studio Code
+.vscode/
+*.code-workspace
+
+# 5. Операційна система (macOS / Windows)
+.DS_Store
+.AppleDouble
+.LSOverride
+Thumbs.db
+Desktop.ini
+
+# 6. Логи та секрети
+*.log
+.env
