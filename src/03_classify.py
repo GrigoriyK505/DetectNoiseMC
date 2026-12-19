@@ -1,6 +1,5 @@
 from pathlib import Path
 
-import matplotlib.pyplot as plt
 import numpy as np
 import pandas as pd
 
@@ -115,7 +114,6 @@ def main():
     )
     cohort["dominant_error_type"] = cohort.apply(get_dominant_error, axis=1)
 
-    # Сортування: спочатку тип зразка, потім від найнестабільніших до найстабільніших
     cohort = cohort.sort_values(
         by=["sample_type", "cohort_mean_error", "mean_depth"],
         ascending=[True, False, False],
@@ -141,7 +139,6 @@ def main():
     merged = merged.sort_values(by=["classification", "z_score", "error_rate"], ascending=[True, False, False])
     merged.to_csv(OUT_CLASSIFIED_CSV, index=False)
 
-    # Окрема таблиця ТІЛЬКИ цікавих кандидатів (відсортована за z-score)
     candidate_classes = [
         "Potential_Somatic_Mutation",
         "Germline_Heterozygous_Candidate",
@@ -189,150 +186,8 @@ def main():
         )
     OUT_BED.write_text("\n".join(bed_lines) + "\n")
 
-    # 5. ДЕТАЛЬНІ ГРАФІКИ (300 DPI)
-    print("4. Побудова 4 детальних графіків (300 DPI)...")
-    valid = merged[merged["depth"] >= MIN_DEPTH].copy()
-
-    # Графік 1: Boxplot + індивідуальні точки (Error rate vs Length)
-    lengths = sorted(valid["ref_length"].unique())
-    fig, ax = plt.subplots(figsize=(11, 6))
-    width = 0.35
-    positions_b = [i - width / 2 for i in range(len(lengths))]
-    positions_t = [i + width / 2 for i in range(len(lengths))]
-
-    data_b = [valid[(valid["sample_type"] == "blood") & (valid["ref_length"] == L)]["error_rate"] * 100 for L in lengths]
-    data_t = [valid[(valid["sample_type"] == "tumor") & (valid["ref_length"] == L)]["error_rate"] * 100 for L in lengths]
-
-    bp_b = ax.boxplot(data_b, positions=positions_b, widths=width * 0.85, patch_artist=True,
-                      showfliers=True, flierprops=dict(marker=".", markersize=2.5, alpha=0.3, color="#1f77b4"))
-    bp_t = ax.boxplot(data_t, positions=positions_t, widths=width * 0.85, patch_artist=True,
-                      showfliers=True, flierprops=dict(marker=".", markersize=2.5, alpha=0.3, color="#d62728"))
-
-    for patch in bp_b["boxes"]:
-        patch.set_facecolor("#1f77b4")
-        patch.set_alpha(0.65)
-    for patch in bp_t["boxes"]:
-        patch.set_facecolor("#d62728")
-        patch.set_alpha(0.65)
-
-    for i, L in enumerate(lengths):
-        n_obs = len(data_b[i]) + len(data_t[i])
-        ax.text(i, 102, f"n={n_obs}", ha="center", va="bottom", fontsize=7.5, color="#333333", rotation=45)
-
-    ax.set_xticks(range(len(lengths)))
-    ax.set_xticklabels([str(L) for L in lengths])
-    ax.set_ylim(-2, 112)
-    ax.set_xlabel("Reference Homopolymer Length (bp)", fontsize=11)
-    ax.set_ylabel("Error Rate (% of reads)", fontsize=11)
-    ax.set_title(
-        f"Homopolymer Error Rate Distribution by Repeat Length\n(depth ≥ {MIN_DEPTH}, total observations N={len(valid):,})",
-        fontsize=12, fontweight="bold",
-    )
-    ax.legend([bp_b["boxes"][0], bp_t["boxes"][0]], [f"Blood ({n_blood} samples)", f"Tumor ({n_tumor} samples)"], loc="upper left")
-    ax.grid(axis="y", linestyle="--", alpha=0.4)
-    plt.tight_layout()
-    plt.savefig(RESULTS_DIR / "plot_1_error_vs_length_distribution.png", dpi=300)
-    plt.close()
-
-    # Графік 2: Deletion vs Insertion по нуклеотидах (A, T, G, C)
-    nuc_stats = (
-        valid.groupby(["nucleotide", "sample_type"])[["del_rate", "ins_rate"]]
-        .mean()
-        .reset_index()
-    )
-    nucs = ["A", "T", "G", "C"]
-    fig, axes = plt.subplots(1, 2, figsize=(11, 5), sharey=True)
-    for ax, stype, title in zip(axes, ["blood", "tumor"], [f"Blood ({n_blood} samples)", f"Tumor ({n_tumor} samples)"]):
-        sub = nuc_stats[nuc_stats["sample_type"] == stype].set_index("nucleotide").reindex(nucs).fillna(0)
-        x = np.arange(len(nucs))
-        w = 0.35
-        ax.bar(x - w / 2, sub["del_rate"] * 100, w, label="Deletions (-1, -2+)", color="#e74c3c", alpha=0.85)
-        ax.bar(x + w / 2, sub["ins_rate"] * 100, w, label="Insertions (+1, +2+)", color="#3498db", alpha=0.85)
-        ax.set_xticks(x)
-        ax.set_xticklabels(nucs, fontsize=11)
-        ax.set_title(title, fontsize=11, fontweight="bold")
-        ax.set_xlabel("Homopolymer Base")
-        ax.grid(axis="y", linestyle="--", alpha=0.4)
-        ax.legend()
-    axes[0].set_ylabel("Mean Error Rate (%)")
-    fig.suptitle("Deletion vs. Insertion Error Bias by Nucleotide (depth ≥ 50)", fontsize=12, fontweight="bold")
-    plt.tight_layout()
-    plt.savefig(RESULTS_DIR / "plot_2_del_vs_ins_by_nucleotide.png", dpi=300)
-    plt.close()
-
-    # Графік 3: Топ-20 найнестабільніших гомополімерів (Stacked: del_1, del_2+, ins_1, ins_2+)
-    top20 = (
-        valid.groupby(["hp_id", "nucleotide", "ref_length", "amplicon_id"])
-        .agg(
-            n_obs=("sample_id", "count"),
-            mean_depth=("depth", "mean"),
-            del1=("del_1", lambda s: (s / valid.loc[s.index, "depth"]).mean()),
-            del2=("del_2plus", lambda s: (s / valid.loc[s.index, "depth"]).mean()),
-            ins1=("ins_1", lambda s: (s / valid.loc[s.index, "depth"]).mean()),
-            ins2=("ins_2plus", lambda s: (s / valid.loc[s.index, "depth"]).mean()),
-            total_err=("error_rate", "mean"),
-        )
-        .reset_index()
-        .sort_values("total_err", ascending=False)
-        .head(20)
-    )
-    if not top20.empty:
-        top20 = top20.iloc[::-1]
-        labels = [
-            f"{r.hp_id} | {r.nucleotide}×{r.ref_length} (d={r.mean_depth:.0f}, n={r.n_obs})"
-            for r in top20.itertuples()
-        ]
-        fig, ax = plt.subplots(figsize=(11, 8))
-        y = np.arange(len(top20))
-        ax.barh(y, top20["del1"] * 100, label="Deletion -1 bp", color="#e74c3c")
-        left = top20["del1"] * 100
-        ax.barh(y, top20["del2"] * 100, left=left, label="Deletion ≤ -2 bp", color="#922b21")
-        left += top20["del2"] * 100
-        ax.barh(y, top20["ins1"] * 100, left=left, label="Insertion +1 bp", color="#3498db")
-        left += top20["ins1"] * 100
-        ax.barh(y, top20["ins2"] * 100, left=left, label="Insertion ≥ +2 bp", color="#1b4f72")
-        ax.set_yticks(y)
-        ax.set_yticklabels(labels, fontsize=8.5)
-        ax.set_xlabel("Mean Error Rate (% of reads)")
-        ax.set_title("Top 20 Least Stable Homopolymers — Error Breakdown (depth ≥ 50)", fontsize=12, fontweight="bold")
-        ax.legend(loc="lower right")
-        ax.grid(axis="x", linestyle="--", alpha=0.4)
-        plt.tight_layout()
-        plt.savefig(RESULTS_DIR / "plot_3_top20_unstable_stacked.png", dpi=300)
-        plt.close()
-
-    # Графік 4: Scatter Depth vs Error Rate по всіх спостереженнях
-    fig, ax = plt.subplots(figsize=(10, 6))
-    color_map = {
-        "Noise": "#95a5a6",
-        "High_Noise_Artifact": "#e67e22",
-        "Germline_Heterozygous_Candidate": "#2ecc71",
-        "Germline_Homozygous_Candidate": "#27ae60",
-        "Potential_Somatic_Mutation": "#e74c3c",
-    }
-    for cls in ["Noise", "High_Noise_Artifact", "Germline_Heterozygous_Candidate", "Germline_Homozygous_Candidate", "Potential_Somatic_Mutation"]:
-        sub = valid[valid["classification"] == cls]
-        if not sub.empty:
-            ax.scatter(
-                sub["depth"], sub["error_rate"] * 100,
-                s=12 if cls == "Noise" else 22,
-                alpha=0.25 if cls == "Noise" else 0.75,
-                color=color_map[cls],
-                label=f"{cls} (n={len(sub):,})",
-            )
-    ax.set_xscale("log")
-    ax.axhline(50, color="#2ecc71", linestyle="--", alpha=0.6, linewidth=1)
-    ax.axhline(10, color="#7f8c8d", linestyle=":", alpha=0.6, linewidth=1)
-    ax.set_xlabel("Sequencing Depth (log scale)")
-    ax.set_ylabel("Error / Variant Rate (%)")
-    ax.set_title(f"Variant Classification Across All Sample × Homopolymer Observations (N={len(valid):,})", fontsize=12, fontweight="bold")
-    ax.legend(fontsize=8.5, loc="upper right")
-    ax.grid(True, linestyle="--", alpha=0.35)
-    plt.tight_layout()
-    plt.savefig(RESULTS_DIR / "plot_4_depth_vs_error_classification.png", dpi=300)
-    plt.close()
-
-    # 6. Текстовий аналітичний звіт (analysis_report.md)
+    # 5. Текстовий аналітичний звіт (analysis_report.md)
+    valid = merged[merged["depth"] >= MIN_DEPTH]
     tier_counts = overall["stability_tier"].value_counts().to_dict()
     cls_table = pd.crosstab(merged["classification"], merged["sample_type"]).to_markdown()
     top10_md = (
@@ -360,14 +215,19 @@ def main():
 ## 4. Топ-10 найменш стабільних ділянок (mean depth ≥ {MIN_DEPTH})
 {top10_md}
 
-## 5. Згенеровані файли
+## 5. Згенеровані файли даних
 - `results/cohort_stability_ranked.csv` — повний рейтинг нестабільності окремо для `blood` і `tumor`
+- `results/classified_variants.csv` — повна таблиця класифікації кожного `(sample, hp)` із `z_score`
 - `results/interesting_candidates.csv` — відсортовані за `z_score` кандидати (`Potential_Somatic_Mutation`, `Germline_*`)
 - `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` зі статистикою та рівнем стабільності
-- 4 графіки (300 DPI): `plot_1_error_vs_length_distribution.png`, `plot_2_del_vs_ins_by_nucleotide.png`, `plot_3_top20_unstable_stacked.png`, `plot_4_depth_vs_error_classification.png`
 """
     OUT_REPORT_MD.write_text(report, encoding="utf-8")
-    print(f"\nГотово! Усе збережено в папці results/, включно зі звітом: {OUT_REPORT_MD}")
+    print(f"\nГотово! Усі таблиці, BED та звіт збережено в {RESULTS_DIR}:")
+    print(f" - {OUT_COHORT_CSV.name}")
+    print(f" - {OUT_CLASSIFIED_CSV.name}")
+    print(f" - {OUT_CANDIDATES_CSV.name}")
+    print(f" - {OUT_BED.name}")
+    print(f" - {OUT_REPORT_MD.name}")
 
 
 if __name__ == "__main__":

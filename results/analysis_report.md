@@ -34,8 +34,8 @@
 | HP_361  | chr17   |   7579432 | G            |            4 |     1031.61  |     0.225442 |   0.220997 | 0.00444449 | MODERATE_NOISE    |
 | HP_266  | chr11   | 108123615 | T            |            6 |     1973.6   |     0.218421 |   0.176618 | 0.0418034  | MODERATE_NOISE    |
 
-## 5. Згенеровані файли
+## 5. Згенеровані файли даних
 - `results/cohort_stability_ranked.csv` — повний рейтинг нестабільності окремо для `blood` і `tumor`
+- `results/classified_variants.csv` — повна таблиця класифікації кожного `(sample, hp)` із `z_score`
 - `results/interesting_candidates.csv` — відсортовані за `z_score` кандидати (`Potential_Somatic_Mutation`, `Germline_*`)
 - `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` зі статистикою та рівнем стабільності
-- 4 графіки (300 DPI): `plot_1_error_vs_length_distribution.png`, `plot_2_del_vs_ins_by_nucleotide.png`, `plot_3_top20_unstable_stacked.png`, `plot_4_depth_vs_error_classification.png`
