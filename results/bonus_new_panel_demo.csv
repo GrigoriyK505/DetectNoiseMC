@@ -1,4 +1,0 @@
-candidate_id,nucleotide,is_at_rich,hp_length,prev_base,next_base,left_2mer,right_2mer,flank_gc_10,flank_gc_25,rel_pos_in_amplicon,dist_to_amplicon_edge,nearest_hp_dist,noise_risk_score,recommendation
-NEW_CAND_1_long_polyT,T,1,11,A,G,CA,GT,0.3,0.36,0.5,55,12,0.5465,HIGH_RISK: перенести межу амплікона / виключити або обов'язково підтверджувати ортогональним методом
-NEW_CAND_2_mid_polyA,A,1,7,C,G,GC,GC,0.55,0.52,0.12,14,45,0.1374,MEDIUM_RISK: збільшити глибину покриття та фільтрувати за когортним фоном
-NEW_CAND_3_short_polyC,C,0,4,T,A,GT,AG,0.6,0.58,0.45,60,180,0.038,LOW_RISK: стандартна фільтрація

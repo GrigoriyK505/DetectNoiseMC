@@ -1,6 +1,6 @@
 # Signal or Noise? Filtering Homopolymer Artifacts in Cancer Sequencing Panel
 
-Пайплайн для пошуку гомополімерних ділянок у таргетній онкологічній панелі (210 ампліконів), оцінки їхньої стабільності в даних секвенування Ion Torrent (FASTQ), data-driven класифікації профілів довжин (через Cosine Similarity та ентропію Шеннона) і прогнозування ризику шуму на основі контексту послідовності (Machine Learning).
+Пайплайн для пошуку гомополімерних ділянок у таргетній онкологічній панелі (210 ампліконів), оцінки їхньої стабільності в даних секвенування Ion Torrent (FASTQ), data-driven класифікації профілів довжин (Cosine Similarity + ентропія Шеннона) та Unsupervised ML-кластеризації контекстів послідовності для проєктування нових панелей.
 
 Проєкт розроблено в межах **ALT × KSE Winter Omics Hackathon**.
 
@@ -21,8 +21,8 @@ alt_omics_hackathon/
 │   ├── 01_warmup_bed.py                 # Пошук гомополімерів (> 3 bp) у панелі
 │   ├── 02_parse_fastq.py                # Парсинг FASTQ та підрахунок depth/error_rate
 │   ├── 03_classify.py                   # Когортна статистика та класифікація (Cosine Similarity + Entropy)
-│   └── 04_bonus_ml_context.py           # ML-модель прогнозування ризику шуму
-├── results/                             # Згенеровані таблиці, BED-файли та звіти
+│   └── 04_bonus_ml_context.py           # Unsupervised ML-кластеризація контекстів послідовності
+├── results/                             # Згенеровані таблиці, BED-файли та звіти (без PNG)
 ├── requirements.txt                     # Залежності Python
 ├── .gitignore
 └── README.md
@@ -63,13 +63,13 @@ pip install -r requirements.txt
 
 Файли секвенування та референсного геному не зберігаються в репозиторії (виключені через `.gitignore`). Розпакуйте архів організаторів у папку `data/raw/` так, щоб усередині знаходилися:
 
-* підпапки `blood/` та `tumor/` з файлами `.fastq` (або `.fastq.gz`);
-* референсний геном `hg19.fasta`;
-* файл координат панелі `OncoPanel_Hotspot_210_*.bed`.
+- підпапки `blood/` та `tumor/` з файлами `.fastq` (або `.fastq.gz`);
+- референсний геном `hg19.fasta`;
+- файл координат панелі `OncoPanel_Hotspot_210_*.bed`.
 
 ## Запуск пайплайну
 
-Усі скрипти запускаються послідовно з кореневої директорії проєкту за активованого віртуального середовища `.venv`. Скрипти `01`, `02` і `03` генерують виключно чисті таблиці (`.csv`), `.bed` і текстові звіти (`.md`) без проміжних `.png`-графіків, щоб візуалізацію можна було будувати окремо на основі готових даних.
+Усі скрипти запускаються послідовно з кореневої директорії проєкту за активованого віртуального середовища `.venv`. Жоден зі скриптів (`01`–`04`) не генерує проміжні `.png`-графіки — вони створюють виключно чисті таблиці (`.csv`), `.bed` і текстові звіти (`.md` / `.txt`), на основі яких візуалізацію можна будувати окремо.
 
 ### Крок 1. Пошук гомополімерів (Warm-up)
 
@@ -81,8 +81,8 @@ python src/01_warmup_bed.py
 
 **Вихідні файли:**
 
-* `results/warmup_homopolymers.csv` — відсортований за довжиною список гомополімерів із координатами, якорем та ID амплікона.
-* `results/warmup_homopolymers.bed` — файл у форматі `bedDetail` зі згенерованими делеціями (`-1`) та інсерціями (`+1`).
+- `results/warmup_homopolymers.csv` — відсортований за довжиною список гомополімерів із координатами, якорем та ID амплікона.
+- `results/warmup_homopolymers.bed` — файл у форматі `bedDetail` зі згенерованими делеціями (`-1`) та інсерціями (`+1`).
 
 ### Крок 2. Парсинг сирих рідів FASTQ
 
@@ -94,7 +94,7 @@ python src/02_parse_fastq.py
 
 **Вихідний файл:**
 
-* `results/homopolymer_counts.csv` — для кожної пари `(sample_id, hp_id)` містить `depth`, `ref_count`, `del_1`, `del_2plus`, `ins_1`, `ins_2plus`, `error_rate`, `del_rate`, `ins_rate`.
+- `results/homopolymer_counts.csv` — для кожної пари `(sample_id, hp_id)` містить `depth`, `ref_count`, `del_1`, `del_2plus`, `ins_1`, `ins_2plus`, `error_rate`, `del_rate`, `ins_rate`.
 
 ### Крок 3. Когортна статистика та класифікація
 
@@ -106,48 +106,46 @@ python src/03_classify.py
 
 **Класи (`results/classified_variants.csv`):**
 
-* `Low_Depth` — недостатнє покриття (`depth < 30`).
-* `Homozygous_Reference` — концентрація рідів в одному головному піку, який відповідає референсній довжині `hg19`.
-* `Homozygous_Variant` — концентрація рідів в одному головному піку, що відрізняється від референсної довжини (`del_2plus`, `del_1`, `ins_1` або `ins_2plus`).
-* `Heterozygous` — розподіл найближчий до профілю ~50/50 між двома домінантними довжинами.
-* `Excluded_Chaotic` — рівномірний, хаотичний розподіл по всіх 5 категоріях довжин (технічний шум/артефакт приладу).
+- `Low_Depth` — недостатнє покриття (`depth < 30`).
+- `Homozygous_Reference` — концентрація рідів в одному головному піку, який відповідає референсній довжині `hg19`.
+- `Homozygous_Variant` — концентрація рідів в одному головному піку, що відрізняється від референсної довжини (`del_2plus`, `del_1`, `ins_1` або `ins_2plus`).
+- `Heterozygous` — розподіл найближчий до профілю ~50/50 між двома домінантними довжинами.
+- `Excluded_Chaotic` — рівномірний, хаотичний розподіл по всіх 5 категоріях довжин (технічний шум/артефакт приладу).
 
 **Вихідні файли:**
 
-* `results/cohort_stability_ranked.csv` — рейтинг нестабільності окремо для `blood` і `tumor`, відсортований за `cohort_mean_entropy` та `cohort_mean_error`.
-* `results/classified_variants.csv` — повна класифікація вимірів із метриками `confidence`, `entropy`, `top1_share`, `top2_share`.
-* `results/interesting_candidates.csv` — відфільтровані не-референсні біологічні кандидати (`Homozygous_Variant`, `Heterozygous`), відсортовані за спаданням `confidence` і `depth`.
-* `results/homopolymer_hotspots_final.bed` — фінальний файл `bedDetail` зі статистикою та середньою ентропією.
-* `results/analysis_report.md` — підсумковий звіт із ключовими метриками.
+- `results/cohort_stability_ranked.csv` — рейтинг нестабільності окремо для `blood` і `tumor`, відсортований за `cohort_mean_entropy` та `cohort_mean_error`.
+- `results/classified_variants.csv` — повна класифікація вимірів із метриками `confidence`, `entropy`, `top1_share`, `top2_share`.
+- `results/interesting_candidates.csv` — відфільтровані не-референсні біологічні кандидати (`Homozygous_Variant`, `Heterozygous`), відсортовані за спаданням `confidence` і `depth`.
+- `results/homopolymer_hotspots_final.bed` — фінальний файл `bedDetail` зі статистикою та середньою ентропією.
+- `results/analysis_report.md` — підсумковий звіт із ключовими метриками.
 
-*(Якщо потрібно очистити старі артефакти перед повторним запуском: `rm -f results/cohort_stability_*.csv results/classified_variants.csv results/interesting_candidates.csv results/homopolymer_hotspots_final.bed results/analysis_report.md results/plot_*.png`)*
-
-### Крок 4. Бонусний ML-модуль (прогноз ризику шуму)
+### Крок 4. Бонусний ML-модуль (Unsupervised кластеризація контекстів)
 
 ```bash
 python src/04_bonus_ml_context.py
 ```
 
-Будує регресійну модель для прогнозування об'єктивного показника `mean_error_rate` виключно за контекстом послідовності з `hg19.fasta` (без витоку даних із правил класифікації):
+Модуль **не використовує** мітки хвороб чи результати класифікації з `results/classified_variants.csv`. Він працює напряму із сирими фізико-структурними вимірами з `results/homopolymer_counts.csv` (з фільтром `depth >= 50`) та ознаками послідовності з `hg19.fasta`:
 
-* довжина гомополімера та тип основи (`A/T` vs `G/C`);
-* фланкуючі нуклеотиди та клас переходу (пурин/піримідин);
-* GC-вміст та ентропія Шеннона у вікнах 10 bp і 25 bp;
-* відносна позиція всередині амплікона та відстань до його краю;
-* відстань до найближчого сусіднього гомополімера та їх кількість у радіусі ±20 bp.
+- довжина гомополімера та тип основи (`A/T` vs `G/C`);
+- GC-вміст та ентропія Шеннона у фланках ±10 bp і ±25 bp;
+- відносна позиція всередині амплікона та відстань до його краю;
+- відстань до найближчого сусіднього гомополімера та кількість сусідів у радіусі ±20 bp.
 
-Валідація виконується через `GroupKFold` (5 фолдів) із групуванням за `amplicon_id`. Порівнюються `DummyRegressor`, `RidgeRegression`, `RandomForestRegressor` та `HistGradientBoostingRegressor`. Для нових панелей оцінюється не лише середній ризик (`risk_mean`), а й інтервал невизначеності `P10–P90` за прогнозами окремих дерев у `RandomForestRegressor`.
+За допомогою **Unsupervised ML (`KMeans`, 4 кластери)** модель групує гомополімери виключно за структурою ДНК (без `error_rate` у вхідних ознаках), після чого профілює кожен кластер за фактичною частотою помилок приладу та формує рекомендації для дизайну нових панелей (`LOW_RISK_CONTEXT`, `MEDIUM_RISK_CONTEXT`, `HIGH_RISK_CONTEXT`).
 
 **Вихідні файли:**
 
-* `results/bonus_feature_table.csv` — таблиця контекстних ознак і цільових метрик.
-* `results/bonus_model_benchmark.csv` — метрики (`MAE`, `RMSE`, `R²`) усіх 4 моделей.
-* `results/bonus_feature_importance.csv` — permutation importance ознак.
-* `results/bonus_new_panel_scored.csv` — приклад оцінки ризику (`risk_mean`, `risk_p10_low`, `risk_p90_high`) та рекомендацій для нових панелей (`LOW_RISK`, `MEDIUM_RISK`, `HIGH_RISK`).
-* `results/bonus_model_metrics.txt` — зведений текстовий звіт.
-* `results/bonus_plot_benchmark_and_fit.png` та `results/bonus_plot_feature_importance.png` — візуалізація результатів.
+- `results/bonus_sequence_contexts.csv` — таблиця фізико-структурних ознак усіх унікальних гомополімерів із присвоєним `context_cluster`.
+- `results/bonus_cluster_profiles.csv` — зведені профілі кластерів (середня довжина, `% A/T`, GC-вміст, ентропія, історична помилка приладу та рекомендація).
+- `results/bonus_high_noise_patterns.csv` — зріз частоти помилок за комбінацією `(base_group, length_bin)`.
+- `results/bonus_new_panel_risk_assessment.csv` — приклад оцінки нових кандидатних ділянок через приналежність до контекстного кластера.
+- `results/bonus_report.txt` — текстовий звіт із профілями кластерів, патернами шуму та прикладом скорингу.
+
+*(Перед повторним запуском після змін можна очистити старі бонусні файли: `rm -f results/bonus_*`)*
 
 ## Робота в команді (Git)
 
-* Прямі коміти в `main` заблоковано правилом захисту гілки — для кожної задачі створюється окрема гілка (`git checkout -b feature/<назва>`), після чого відкривається Pull Request у `main`.
-* Папки `data/raw/`, `data/processed/`, `.venv/`, `.vscode/` та файли `.fastq`, `.fasta`, `.zip` виключені з контролю версій у `.gitignore`.
+- Прямі коміти в `main` заблоковано правилом захисту гілки — для кожної задачі створюється окрема гілка (`git checkout -b feature/<назва>`), після чого відкривається Pull Request у `main`.
+- Папки `data/raw/`, `data/processed/`, `.venv/`, `.vscode/` та файли `.fastq`, `.fasta`, `.zip` виключені з контролю версій у `.gitignore`.

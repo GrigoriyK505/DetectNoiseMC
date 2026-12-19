@@ -1,0 +1,27 @@
+=== BONUS UNSUPERVISED ML: SEQUENCE CONTEXT CLUSTERING ===
+Принцип: модель НЕ вчиться на мітках хвороб чи результатах класифікації (03_classify.py).
+Вона групує гомополімери виключно за структурою послідовності ДНК для дизайну нових панелей.
+
+--- 1. ПРОФІЛІ КЛАСТЕРІВ ПОСЛІДОВНОСТЕЙ ---
+ context_cluster  n_homopolymers  avg_hp_length  pct_at_rich  avg_flank_gc_10  avg_entropy_10  avg_nearest_hp_dist  obs_mean_error  obs_del_rate  obs_ins_rate                                      recommendation
+               2              81         4.7778         92.6           0.2833          1.6971         1.358765e+02          0.0710        0.0447        0.0264 LOW_RISK_CONTEXT: стабільний контекст послідовності
+               3               1         5.0000          0.0           0.7000          1.7660         7.143721e+07          0.0710        0.0105        0.0605 LOW_RISK_CONTEXT: стабільний контекст послідовності
+               1             170         4.3471          0.0           0.5703          1.8289         1.170676e+04          0.0465        0.0303        0.0162 LOW_RISK_CONTEXT: стабільний контекст послідовності
+               0             166         4.4277        100.0           0.4735          1.8853         2.859235e+04          0.0423        0.0233        0.0190 LOW_RISK_CONTEXT: стабільний контекст послідовності
+
+--- 2. ЧАСТОТА ПОМИЛОК ЗА ДОВЖИНОЮ ТА ТИПОМ НУКЛЕОТИДУ ---
+base_group length_bin  n_hp  mean_error  max_error  mean_del  mean_ins
+       A/T     10+ bp     2      0.8372     0.8481    0.4897    0.3475
+       A/T     8-9 bp     4      0.3587     0.4992    0.2590    0.0996
+       A/T     6-7 bp    20      0.1400     0.2184    0.0929    0.0471
+       G/C     6-7 bp    10      0.0949     0.1572    0.0561    0.0388
+       G/C     4-5 bp   167      0.0435     0.3531    0.0285    0.0150
+       A/T     4-5 bp   215      0.0308     0.3422    0.0160    0.0148
+       G/C     8-9 bp     0         NaN        NaN       NaN       NaN
+       G/C     10+ bp     0         NaN        NaN       NaN       NaN
+
+--- 3. ПРИКЛАД ОЦІНКИ НОВИХ КАНДИДАТНИХ ДІЛЯНОК ---
+          candidate_id nucleotide  hp_length  assigned_cluster  cluster_historical_error                                      recommendation
+ NEW_CAND_1_long_polyT          T         11                 2                    0.0710 LOW_RISK_CONTEXT: стабільний контекст послідовності
+  NEW_CAND_2_mid_polyA          A          7                 0                    0.0423 LOW_RISK_CONTEXT: стабільний контекст послідовності
+NEW_CAND_3_short_polyC          C          4                 1                    0.0465 LOW_RISK_CONTEXT: стабільний контекст послідовності
