@@ -18,6 +18,7 @@ OUT_BED = RESULTS_DIR / "homopolymer_hotspots_final.bed"
 OUT_REPORT_MD = RESULTS_DIR / "analysis_report.md"
 
 MIN_DEPTH = 30
+MIN_ALT_READS = 10
 # Рівномірний профіль (ідеальний хаос по 5 категоріях: del_2plus, del_1, ref, ins_1, ins_2plus)
 UNIFORM_CHAOS = np.array([0.2, 0.2, 0.2, 0.2, 0.2])
 
@@ -37,10 +38,10 @@ def shannon_entropy(p: np.ndarray) -> float:
 
 def classify_by_similarity(row) -> tuple[str, float, float, float, float]:
     """
-    Класифікує розподіл довжин без жорстких порогів через Cosine Similarity з 3 архетипами:
-      - Homozygous_Reference / Homozygous_Variant: 100% в одному піку
-      - Heterozygous: 50% / 50% у двох головних піках
-      - Excluded_Chaotic: рівномірний (хаотичний) розподіл по всіх 5 категоріях
+    Базова data-driven класифікація через Cosine Similarity з 3 архетипами:
+      - Homozygous_Reference / Homozygous_Variant: концентрація в одному піку
+      - Heterozygous: ~50/50 у двох головних піках
+      - Excluded_Chaotic: рівномірний хаотичний розподіл
     """
     depth = row["depth"]
     if depth < MIN_DEPTH:
@@ -59,7 +60,6 @@ def classify_by_similarity(row) -> tuple[str, float, float, float, float]:
     p = counts / depth
     entropy = shannon_entropy(p)
 
-    # Сортуємо індекси від найбільшого піку до найменшого
     top_idx = np.argsort(p)[::-1]
     i1, i2 = int(top_idx[0]), int(top_idx[1])
 
@@ -92,6 +92,58 @@ def classify_by_similarity(row) -> tuple[str, float, float, float, float]:
     )
 
 
+def refine_somatic_class(row) -> str:
+    """
+    Виділяє Somatic_Candidate для зразків tumor (окремо, без парування з blood):
+    якщо рівень змін статистично відхиляється від фонового шуму цього
+    гомополімера в когорті (z_score >= 2.0) і є достатньо змінених рідів.
+    """
+    base_cls = row["classification"]
+    if row["sample_type"] != "tumor":
+        return base_cls
+    if row["depth"] < MIN_DEPTH or base_cls in ("Low_Depth", "Excluded_Chaotic"):
+        return base_cls
+
+    alt_reads = row["depth"] - row["ref_count"]
+    noise_floor = row["cohort_mean_error"] + 2.0 * row["cohort_std_error"]
+
+    if (
+        base_cls == "Homozygous_Reference"
+        and alt_reads >= MIN_ALT_READS
+        and row["error_rate"] > max(0.05, noise_floor)
+        and row["z_score"] >= 2.0
+    ):
+        return "Somatic_Candidate"
+
+    if (
+        base_cls in ("Heterozygous", "Homozygous_Variant")
+        and alt_reads >= MIN_ALT_READS
+        and row["z_score"] >= 2.0
+    ):
+        return "Somatic_Candidate"
+
+    return base_cls
+
+
+def get_dominant_alt_obs(row, hp_seq: str) -> str:
+    """Повертає домінантну змінену послідовність OBS для конкретного рядка."""
+    nuc = str(row["nucleotide"]).upper()
+    alt_counts = {
+        "del_1": row["del_1"],
+        "del_2plus": row["del_2plus"],
+        "ins_1": row["ins_1"],
+        "ins_2plus": row["ins_2plus"],
+    }
+    dom = max(alt_counts, key=alt_counts.get)
+    if dom == "del_1":
+        return hp_seq[:-1] if len(hp_seq) > 1 else hp_seq
+    if dom == "del_2plus":
+        return hp_seq[:-2] if len(hp_seq) > 2 else ""
+    if dom == "ins_1":
+        return hp_seq + nuc
+    return hp_seq + nuc * 2
+
+
 def get_dominant_error(row) -> str:
     if row["mean_del_rate"] > row["mean_ins_rate"] * 1.2:
         return "Deletion-biased"
@@ -108,11 +160,11 @@ def main():
 
     print("1. Завантаження даних...")
     df = pd.read_csv(COUNTS_CSV)
-    warmup_df = (
-        pd.read_csv(WARMUP_CSV)[["hp_id", "sequence", "anchor"]]
-        if WARMUP_CSV.exists()
-        else None
-    )
+    warmup_map = {}
+    if WARMUP_CSV.exists():
+        w_df = pd.read_csv(WARMUP_CSV)
+        for _, wr in w_df.iterrows():
+            warmup_map[wr["hp_id"]] = (str(wr["sequence"]), str(wr["anchor"]))
 
     total_rows = len(df)
     n_blood = df[df["sample_type"] == "blood"]["sample_id"].nunique()
@@ -121,7 +173,7 @@ def main():
     print(f"   Усього записів (sample × HP): {total_rows:,}")
     print(f"   Зразків blood: {n_blood} | Зразків tumor: {n_tumor} | Унікальних HP: {n_hps}")
 
-    # 2. Класифікація кожного (sample, hp) через Cosine Similarity + Ентропію
+    # 2. Базова класифікація (Cosine Similarity + Ентропія)
     print("2. Класифікація профілів довжин (Cosine Similarity + Shannon Entropy)...")
     res = df.apply(classify_by_similarity, axis=1, result_type="expand")
     res.columns = ["classification", "confidence", "entropy", "top1_share", "top2_share"]
@@ -149,7 +201,6 @@ def main():
     cohort["cohort_std_error"] = cohort["cohort_std_error"].fillna(0.0)
     cohort["dominant_error_type"] = cohort.apply(get_dominant_error, axis=1)
 
-    # Сортуємо від найбільш хаотичних / нестабільних до найстабільніших
     cohort = cohort.sort_values(
         by=["sample_type", "cohort_mean_entropy", "cohort_mean_error"],
         ascending=[True, False, False],
@@ -157,98 +208,102 @@ def main():
     cohort["rank_in_cohort"] = cohort.groupby("sample_type").cumcount() + 1
     cohort.to_csv(OUT_COHORT_CSV, index=False)
 
-    # Додаємо когортний контекст у повну таблицю
+    # 4. Додаємо когортний контекст, z_score та виділяємо Somatic_Candidate
     merged = merged.merge(
         cohort[["sample_type", "hp_id", "cohort_mean_error", "cohort_std_error", "cohort_mean_entropy"]],
         on=["sample_type", "hp_id"],
         how="left",
     )
     merged["alt_reads"] = merged["depth"] - merged["ref_count"]
+    merged["z_score"] = np.where(
+        merged["cohort_std_error"] > 0.001,
+        (merged["error_rate"] - merged["cohort_mean_error"]) / merged["cohort_std_error"],
+        0.0,
+    ).round(2)
+
+    merged["classification"] = merged.apply(refine_somatic_class, axis=1)
     merged = merged.sort_values(
-        by=["classification", "confidence", "entropy"],
-        ascending=[True, False, True],
+        by=["classification", "z_score", "confidence", "entropy"],
+        ascending=[True, False, False, True],
     )
     merged.to_csv(OUT_CLASSIFIED_CSV, index=False)
 
-    # Окрема таблиця не-референсних біологічних кандидатів
-    candidate_classes = ["Homozygous_Variant", "Heterozygous"]
-    candidates = merged[merged["classification"].isin(candidate_classes)].sort_values(
-        by=["confidence", "depth"], ascending=[False, False]
+    # 5. Таблиця interesting_candidates.csv:
+    #    спочатку від найбільш соматичної до найменшої, далі всі інші (Homozygous_Variant, Heterozygous)
+    candidate_order = {
+        "Somatic_Candidate": 0,
+        "Homozygous_Variant": 1,
+        "Heterozygous": 2,
+    }
+    candidates = merged[merged["classification"].isin(candidate_order.keys())].copy()
+    candidates["_sort_rank"] = candidates["classification"].map(candidate_order)
+    candidates = (
+        candidates.sort_values(
+            by=["_sort_rank", "z_score", "error_rate", "confidence", "depth"],
+            ascending=[True, False, False, False, False],
+        )
+        .drop(columns=["_sort_rank"])
+        .reset_index(drop=True)
     )
     candidates.to_csv(OUT_CANDIDATES_CSV, index=False)
     print(f"   Збережено кандидатів ({len(candidates):,}): {OUT_CANDIDATES_CSV}")
 
-    # 4. Фінальний BED-файл (bedDetail)
-    overall = (
-        merged.groupby(["hp_id", "chrom", "start", "end", "nucleotide", "ref_length", "amplicon_id"])
-        .agg(
-            n_samples=("sample_id", "nunique"),
-            mean_depth=("depth", "mean"),
-            mean_error=("error_rate", "mean"),
-            mean_entropy=("entropy", "mean"),
-            mean_del=("del_rate", "mean"),
-            mean_ins=("ins_rate", "mean"),
-        )
-        .reset_index()
-        .sort_values(by=["mean_entropy", "mean_error"], ascending=[False, False])
-    )
-    if warmup_df is not None:
-        overall = overall.merge(warmup_df, on="hp_id", how="left")
-
+    # 6. Фінальний BED-файл: ТІЛЬКИ варіанти з interesting_candidates.csv (рівно стільки ж рядків!)
+    print("4. Генерація фінального BED-файлу (ТІЛЬКИ варіанти з interesting_candidates.csv)...")
     bed_lines = [
-        'track name="Homopolymer_HotSpots_Stats" description="ALT_Hackathon_Similarity_Entropy" type=bedDetail'
+        'track name="Homopolymer_HotSpots" description="ALT_Hackathon_Interesting_Candidates" type=bedDetail'
     ]
-    for _, r in overall.iterrows():
-        hp_seq = r.get("sequence", r["nucleotide"] * int(r["ref_length"]))
-        anchor = r.get("anchor", "N")
-        del_obs = hp_seq[:-1]
-        ins_obs = hp_seq + r["nucleotide"]
+    for _, r in candidates.iterrows():
+        hp_seq, anchor = warmup_map.get(
+            r["hp_id"], (str(r["nucleotide"]).upper() * int(r["ref_length"]), "N")
+        )
+        obs_seq = get_dominant_alt_obs(r, hp_seq)
+
         stats_str = (
-            f"REF={hp_seq};OBS={del_obs}/{ins_obs};ANCHOR={anchor};"
-            f"ENTROPY={r['mean_entropy']:.4f};ERR={r['mean_error']:.4f};"
-            f"DEL={r['mean_del']:.4f};INS={r['mean_ins']:.4f};"
-            f"DEPTH={r['mean_depth']:.1f};N={int(r['n_samples'])}"
+            f"REF={hp_seq};OBS={obs_seq};ANCHOR={anchor};"
+            f"CLASS={r['classification']};SAMPLE={r['sample_id']};TYPE={r['sample_type']};"
+            f"Z={r['z_score']:.2f};CONF={r['confidence']:.4f};ENTROPY={r['entropy']:.4f};"
+            f"ERR={r['error_rate']:.4f};DEPTH={int(r['depth'])};ALT={int(r['alt_reads'])}"
         )
         bed_lines.append(
             f"{r['chrom']}\t{int(r['start'])}\t{int(r['end'])}\t{r['hp_id']}\t{stats_str}\t{r['amplicon_id']}"
         )
-    OUT_BED.write_text("\n".join(bed_lines) + "\n")
 
-    # 5. Текстовий аналітичний звіт
+    OUT_BED.write_text("\n".join(bed_lines) + "\n")
+    print(f"   Збережено BED ({len(candidates):,} рядків варіантів + 1 заголовок): {OUT_BED}")
+
+    # 7. Текстовий аналітичний звіт
     valid = merged[merged["depth"] >= MIN_DEPTH]
     cls_table = pd.crosstab(merged["classification"], merged["sample_type"]).to_markdown()
-    top10_md = (
-        overall[overall["mean_depth"] >= MIN_DEPTH]
-        .head(10)[["hp_id", "chrom", "start", "nucleotide", "ref_length", "mean_depth", "mean_error", "mean_entropy", "mean_del", "mean_ins"]]
-        .to_markdown(index=False)
+    top10_cand_md = (
+        candidates.head(10)[
+            ["sample_id", "sample_type", "hp_id", "chrom", "start", "nucleotide", "ref_length", "depth", "error_rate", "z_score", "confidence", "classification"]
+        ].to_markdown(index=False)
     )
 
     report = f"""# Звіт аналізу стабільності гомополімерів (ALT × KSE Hackathon)
 
 ## 1. Метод класифікації
-Використано **data-driven підхід без жорстких числових порогів**: для кожного `(sample_id, hp_id)` вектор частот довжин `[del_2plus, del_1, ref, ins_1, ins_2plus]` порівнюється за **косинусною схожістю (Cosine Similarity)** з трьома еталонними профілями:
-- `Homozygous_Reference` / `Homozygous_Variant` — концентрація в одному піку;
-- `Heterozygous` — розподіл ~50/50 між двома головними довжинами;
-- `Excluded_Chaotic` — рівномірний, хаотичний розподіл.
-
-Додатково для кожного гомополімера пораховано нормалізовану **ентропію Шеннона (`entropy` від 0 до 1)**.
+- **Базова форма розподілу:** Cosine Similarity + нормалізована ентропія Шеннона (`Homozygous_Reference`, `Homozygous_Variant`, `Heterozygous`, `Excluded_Chaotic`).
+- **Виділення соматичних кандидатів (`Somatic_Candidate`):** для зразків `tumor` (окремо, без парування з кров'ю), де рівень змін (`error_rate`) статистично перевищує фон когорти (`z_score ≥ 2.0`) при достатній глибині (`depth ≥ {MIN_DEPTH}`) і мінімум `{MIN_ALT_READS}` змінених рідів.
 
 ## 2. Загальний обсяг даних
 - **Кількість зразків:** {n_blood} blood, {n_tumor} tumor (аналіз виконано **окремо**)
 - **Унікальних гомополімерів:** {n_hps}
 - **Усього спостережень (sample × HP):** {total_rows:,} (з них з `depth ≥ {MIN_DEPTH}`: {len(valid):,})
+- **Кількість рядків у `interesting_candidates.csv` та `homopolymer_hotspots_final.bed`:** {len(candidates):,}
 
 ## 3. Розподіл класів по когортах
 {cls_table}
 
-## 4. Топ-10 найхаотичніших ділянок (за середньою ентропією, depth ≥ {MIN_DEPTH})
-{top10_md}
+## 4. Топ-10 відсортованих кандидатів (від найбільш соматичного)
+{top10_cand_md}
 
 ## 5. Згенеровані файли
 - `results/cohort_stability_ranked.csv` — повний рейтинг нестабільності окремо для `blood` і `tumor`
-- `results/classified_variants.csv` — класифікація кожного `(sample, hp)` з `confidence` та `entropy`
-- `results/interesting_candidates.csv` — кандидати (`Heterozygous`, `Homozygous_Variant`), відсортовані за `confidence`
-- `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` зі статистикою та ентропією
+- `results/classified_variants.csv` — класифікація кожного `(sample, hp)` з `confidence`, `entropy` та `z_score`
+- `results/interesting_candidates.csv` — відсортовані кандидати (`Somatic_Candidate` → `Homozygous_Variant` → `Heterozygous`)
+- `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` **рівно з тих самих {len(candidates):,} варіантів** і в тому самому порядку
 """
     OUT_REPORT_MD.write_text(report, encoding="utf-8")
     print(f"\nГотово! Усі файли збережено в {RESULTS_DIR}:")

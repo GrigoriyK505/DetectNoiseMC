@@ -35,7 +35,7 @@ alt_omics_hackathon/
 ### 1. Клонування репозиторію
 
 ```bash
-git clone <URL_РЕПОЗИТОРІЮ>
+git clone https://github.com/GrigoriyK505/DetectNoiseMC.git
 cd alt_omics_hackathon
 ```
 

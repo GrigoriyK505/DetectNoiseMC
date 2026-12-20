@@ -1,43 +1,41 @@
 # Звіт аналізу стабільності гомополімерів (ALT × KSE Hackathon)
 
 ## 1. Метод класифікації
-Використано **data-driven підхід без жорстких числових порогів**: для кожного `(sample_id, hp_id)` вектор частот довжин `[del_2plus, del_1, ref, ins_1, ins_2plus]` порівнюється за **косинусною схожістю (Cosine Similarity)** з трьома еталонними профілями:
-- `Homozygous_Reference` / `Homozygous_Variant` — концентрація в одному піку;
-- `Heterozygous` — розподіл ~50/50 між двома головними довжинами;
-- `Excluded_Chaotic` — рівномірний, хаотичний розподіл.
-
-Додатково для кожного гомополімера пораховано нормалізовану **ентропію Шеннона (`entropy` від 0 до 1)**.
+- **Базова форма розподілу:** Cosine Similarity + нормалізована ентропія Шеннона (`Homozygous_Reference`, `Homozygous_Variant`, `Heterozygous`, `Excluded_Chaotic`).
+- **Виділення соматичних кандидатів (`Somatic_Candidate`):** для зразків `tumor` (окремо, без парування з кров'ю), де рівень змін (`error_rate`) статистично перевищує фон когорти (`z_score ≥ 2.0`) при достатній глибині (`depth ≥ 30`) і мінімум `10` змінених рідів.
 
 ## 2. Загальний обсяг даних
 - **Кількість зразків:** 29 blood, 38 tumor (аналіз виконано **окремо**)
 - **Унікальних гомополімерів:** 430
 - **Усього спостережень (sample × HP):** 28,604 (з них з `depth ≥ 30`: 26,745)
+- **Кількість рядків у `interesting_candidates.csv` та `homopolymer_hotspots_final.bed`:** 392
 
 ## 3. Розподіл класів по когортах
 | classification       |   blood |   tumor |
 |:---------------------|--------:|--------:|
 | Excluded_Chaotic     |      20 |      69 |
-| Heterozygous         |     111 |     131 |
-| Homozygous_Reference |   11020 |   15385 |
+| Heterozygous         |     111 |     123 |
+| Homozygous_Reference |   11020 |   15244 |
 | Homozygous_Variant   |       9 |       0 |
 | Low_Depth            |    1201 |     658 |
+| Somatic_Candidate    |       0 |     149 |
 
-## 4. Топ-10 найхаотичніших ділянок (за середньою ентропією, depth ≥ 30)
-| hp_id   | chrom   |     start | nucleotide   |   ref_length |   mean_depth |   mean_error |   mean_entropy |   mean_del |   mean_ins |
-|:--------|:--------|----------:|:-------------|-------------:|-------------:|-------------:|---------------:|-----------:|-----------:|
-| HP_17   | chr2    | 212578379 | A            |           14 |     364.104  |    0.827598  |       0.9335   | 0.402184   | 0.425413   |
-| HP_144  | chr5    | 170837513 | T            |           13 |      45.1642 |    0.850637  |       0.931521 | 0.63236    | 0.218277   |
-| HP_278  | chr11   | 108204733 | T            |            8 |     253.358  |    0.499206  |       0.647743 | 0.384057   | 0.11515    |
-| HP_60   | chr4    |   1803592 | G            |            4 |      44.2623 |    0.0451065 |       0.628818 | 0.0427354  | 0.00237111 |
-| HP_274  | chr11   | 108173695 | T            |            6 |      33.4848 |    0.145664  |       0.61808  | 0.124113   | 0.0215512  |
-| HP_286  | chr11   | 108225628 | T            |            4 |     139.403  |    0.348528  |       0.585204 | 0.21447    | 0.134058   |
-| HP_153  | chr7    |  55241604 | C            |            7 |      42.4925 |    0.157404  |       0.561343 | 0.106498   | 0.0509058  |
-| HP_277  | chr11   | 108204717 | T            |            8 |     298.657  |    0.394696  |       0.551585 | 0.315312   | 0.0793839  |
-| HP_311  | chr13   |  48923124 | A            |            4 |      39.403  |    0.0408304 |       0.551019 | 0.00219227 | 0.0386382  |
-| HP_268  | chr11   | 108155173 | A            |            4 |      33.2537 |    0.0374945 |       0.529645 | 0.00643785 | 0.0310567  |
+## 4. Топ-10 відсортованих кандидатів (від найбільш соматичного)
+| sample_id   | sample_type   | hp_id   | chrom   |     start | nucleotide   |   ref_length |   depth |   error_rate |   z_score |   confidence | classification    |
+|:------------|:--------------|:--------|:--------|----------:|:-------------|-------------:|--------:|-------------:|----------:|-------------:|:------------------|
+| B340        | tumor         | HP_230  | chr10   |  89685262 | T            |            4 |      96 |     0.28125  |      5.96 |       0.9437 | Somatic_Candidate |
+| B340        | tumor         | HP_290  | chr11   | 108236190 | A            |            5 |     528 |     0.238636 |      5.94 |       0.9824 | Somatic_Candidate |
+| B340        | tumor         | HP_216  | chr9    | 139390815 | G            |            4 |     476 |     0.218487 |      5.93 |       0.9644 | Somatic_Candidate |
+| B340        | tumor         | HP_416  | chr19   |  17954170 | C            |            4 |     415 |     0.228916 |      5.91 |       0.9595 | Somatic_Candidate |
+| B340        | tumor         | HP_306  | chr13   |  28602294 | T            |            4 |     651 |     0.215054 |      5.87 |       0.9654 | Somatic_Candidate |
+| B340        | tumor         | HP_240  | chr10   |  89717535 | A            |            4 |    1544 |     0.143782 |      5.86 |       0.9874 | Somatic_Candidate |
+| B331        | tumor         | HP_249  | chr10   | 123274799 | G            |            4 |    1554 |     0.077864 |      5.8  |       0.9968 | Somatic_Candidate |
+| B340        | tumor         | HP_246  | chr10   |  89720892 | T            |            4 |    1534 |     0.281617 |      5.73 |       0.9412 | Somatic_Candidate |
+| B340        | tumor         | HP_267  | chr11   | 108155097 | T            |            4 |     835 |     0.249102 |      5.7  |       0.95   | Somatic_Candidate |
+| B340        | tumor         | HP_232  | chr10   |  89685288 | A            |            5 |      91 |     0.10989  |      5.69 |       0.9949 | Somatic_Candidate |
 
 ## 5. Згенеровані файли
 - `results/cohort_stability_ranked.csv` — повний рейтинг нестабільності окремо для `blood` і `tumor`
-- `results/classified_variants.csv` — класифікація кожного `(sample, hp)` з `confidence` та `entropy`
-- `results/interesting_candidates.csv` — кандидати (`Heterozygous`, `Homozygous_Variant`), відсортовані за `confidence`
-- `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` зі статистикою та ентропією
+- `results/classified_variants.csv` — класифікація кожного `(sample, hp)` з `confidence`, `entropy` та `z_score`
+- `results/interesting_candidates.csv` — відсортовані кандидати (`Somatic_Candidate` → `Homozygous_Variant` → `Heterozygous`)
+- `results/homopolymer_hotspots_final.bed` — фінальний `bedDetail` **рівно з тих самих 392 варіантів** і в тому самому порядку
