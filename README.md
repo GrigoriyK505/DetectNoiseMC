@@ -10,7 +10,7 @@
 alt_omics_hackathon/
 ├── data/
 │   ├── raw/                             # Вхідні дані (ігнорується Git)
-│   │   ├── blood/                       # 31 FASTQ-файл крові (VP_*)
+│   │   ├── blood/                       # 29 FASTQ-файлів крові (VP_*)
 │   │   ├── tumor/                       # 38 FASTQ-файлів пухлини (B301–B403)
 │   │   ├── hg19.fasta                   # Референсний геном hg19
 │   │   ├── OncoPanel_Hotspot_210_*.bed  # Координати 210 ампліконів панелі
@@ -20,7 +20,7 @@ alt_omics_hackathon/
 ├── src/
 │   ├── 01_warmup_bed.py                 # Пошук гомополімерів (> 3 bp) у панелі
 │   ├── 02_parse_fastq.py                # Парсинг FASTQ та підрахунок depth/error_rate
-│   ├── 03_classify.py                   # Когортна статистика та класифікація (Cosine Similarity + Entropy)
+│   ├── 03_classify.py                   # Когортна статистика та класифікація (Cosine Similarity + Entropy + Somatic Refinement)
 │   └── 04_bonus_ml_context.py           # Unsupervised ML-кластеризація контекстів послідовності
 ├── results/                             # Згенеровані таблиці, BED-файли та звіти (без PNG)
 ├── requirements.txt                     # Залежності Python
@@ -35,7 +35,7 @@ alt_omics_hackathon/
 ### 1. Клонування репозиторію
 
 ```bash
-git clone https://github.com/GrigoriyK505/DetectNoiseMC.git
+git clone <URL_РЕПОЗИТОРІЮ>
 cd alt_omics_hackathon
 ```
 
@@ -102,7 +102,7 @@ python src/02_parse_fastq.py
 python src/03_classify.py
 ```
 
-Розраховує стабільність кожного гомополімера **окремо в когортах `blood` і `tumor`** (оскільки ідентифікатори зразків у папках не відповідають 1-в-1). Для класифікації використано **data-driven підхід без жорстких числових порогів**: вектор частот довжин `[del_2plus, del_1, ref, ins_1, ins_2plus]` для кожного `(sample_id, hp_id)` порівнюється за **косинусною схожістю (`Cosine Similarity`)** з еталонними архетипами, а також обчислюється нормалізована **ентропія Шеннона (`entropy` від 0 до 1)**.
+Розраховує стабільність кожного гомополімера **окремо в когортах `blood` і `tumor`** (оскільки ідентифікатори зразків у папках не відповідають 1-в-1). Для класифікації використано **data-driven підхід без жорстких числових порогів**: вектор частот довжин `[del_2plus, del_1, ref, ins_1, ins_2plus]` для кожного `(sample_id, hp_id)` порівнюється за **косинусною схожістю (`Cosine Similarity`)** з еталонними архетипами, а також обчислюється нормалізована **ентропія Шеннона (`entropy` від 0 до 1)** та `z_score` відносно когортного фону.
 
 **Класи (`results/classified_variants.csv`):**
 
@@ -110,14 +110,15 @@ python src/03_classify.py
 - `Homozygous_Reference` — концентрація рідів в одному головному піку, який відповідає референсній довжині `hg19`.
 - `Homozygous_Variant` — концентрація рідів в одному головному піку, що відрізняється від референсної довжини (`del_2plus`, `del_1`, `ins_1` або `ins_2plus`).
 - `Heterozygous` — розподіл найближчий до профілю ~50/50 між двома домінантними довжинами.
+- `Somatic_Candidate` — уточнений клас **лише для `tumor`** (без парування з кров'ю) за умов `depth >= 30`, `alt_reads >= 10` та `z_score >= 2.0` відносно фону когорти.
 - `Excluded_Chaotic` — рівномірний, хаотичний розподіл по всіх 5 категоріях довжин (технічний шум/артефакт приладу).
 
 **Вихідні файли:**
 
 - `results/cohort_stability_ranked.csv` — рейтинг нестабільності окремо для `blood` і `tumor`, відсортований за `cohort_mean_entropy` та `cohort_mean_error`.
-- `results/classified_variants.csv` — повна класифікація вимірів із метриками `confidence`, `entropy`, `top1_share`, `top2_share`.
-- `results/interesting_candidates.csv` — відфільтровані не-референсні біологічні кандидати (`Homozygous_Variant`, `Heterozygous`), відсортовані за спаданням `confidence` і `depth`.
-- `results/homopolymer_hotspots_final.bed` — фінальний файл `bedDetail` зі статистикою та середньою ентропією.
+- `results/classified_variants.csv` — повна класифікація вимірів із метриками `confidence`, `entropy`, `z_score`, `top1_share`, `top2_share`.
+- `results/interesting_candidates.csv` — відфільтровані не-референсні біологічні кандидати (`Somatic_Candidate`, `Heterozygous`, `Homozygous_Variant`), відсортовані за спаданням `z_score`, `confidence` і `depth`.
+- `results/homopolymer_hotspots_final.bed` — фінальний файл `bedDetail` (пари записів `-1` та `+1`) із вбудованими метриками `CLASS`, `SOMATIC`, `MAX_Z`, `ERR`, `ENTROPY`, `DEL`, `INS`, `DEPTH`, `N`, відсортований за пріоритетністю від `Somatic_Candidate` до `Homozygous_Reference`, `Excluded_Chaotic` та `Low_Depth`.
 - `results/analysis_report.md` — підсумковий звіт із ключовими метриками.
 
 ### Крок 4. Бонусний ML-модуль (Unsupervised кластеризація контекстів)
